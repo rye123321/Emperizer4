@@ -1,0 +1,82 @@
+﻿@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] - Emperizer</title>
+    <link rel="stylesheet" href="~/css/site.css" />
+    <style>
+        body {
+            font: 14px/1.4 system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+            margin: 0
+        }
+
+        header {
+            padding: .6rem 1rem;
+            border-bottom: 1px solid #ddd;
+            background: #fafafa;
+            display: flex;
+            gap: .75rem;
+            align-items: center
+        }
+
+            header .brand {
+                font-weight: 700
+            }
+
+        main {
+            padding: 1rem;
+            max-width: 1000px
+        }
+
+        a {
+            color: rebeccapurple;
+            text-decoration: none
+        }
+
+            a:hover {
+                text-decoration: underline
+            }
+
+        select {
+            font: inherit
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="brand">Emperizer</div>
+        <div>Pages:</div>
+        <select id="nav" aria-label="Select page">
+            <option value="/ControlPanel">Control Panel</option>
+            <option value="/Rotator">Rotator</option>
+        </select>
+        <script>
+            (function () {
+                const nav = document.getElementById('nav');
+                if (!nav) return;
+
+                // set current page in the dropdown
+                const path = location.pathname.toLowerCase();
+                if (path.includes('/controlpanel')) nav.value = '/ControlPanel';
+                else if (path.includes('/rotator')) nav.value = '/Rotator';
+
+                // navigate when selection changes
+                nav.addEventListener('change', (e) => {
+                    const v = e.target.value;
+                    if (location.pathname !== v) location.href = v;
+                });
+            })();
+        </script>
+    </header>
+
+    <main role="main" class="container">
+        @RenderBody()
+    </main>
+
+    @RenderSection("Scripts", required: false)
+</body>
+</html>

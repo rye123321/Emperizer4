@@ -1,0 +1,189 @@
+﻿@page
+@model Emperizer.Web.Pages.ControlPanelModel
+@{
+    ViewData["Title"] = "Control Panel";
+}
+<h2>App Status</h2>
+<ul>
+    <li><strong>Build</strong> OK</li>
+    <li><strong>User</strong> Anonymous</li>
+    <li><strong>Environment</strong>: @Model.EnvironmentName</li>
+    <li><strong>UTC</strong>: @DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss\\Z")</li>
+</ul>
+
+<section style="margin-top:1rem">
+    <h3>Rotator</h3>
+    <div>
+        <button disabled>Play</button>
+        <button disabled>Stop</button>
+        <label style="margin-left:.5rem;">Interval (ms)</label>
+        <input type="text" value="@Model.DefaultIntervalMs" size="8" disabled />
+    </div>
+    <small>(Read-only preview. Use the <a href="/Rotator">Rotator</a> page to run.)</small>
+</section>
+
+<section style="margin-top:1rem">
+    <h3>Database</h3>
+    <ul>
+        <li><strong>Provider</strong>: SQLite (configured in <code>appsettings.json</code>)</li>
+        <li><strong>Connection</strong>: <code>ConnectionStrings:db</code></li>
+        <li><strong>Status</strong>: Initialized (EnsureCreated at startup)</li>
+    </ul>
+</section>
+
+<!-- NEW: Alerts Snapshot (read-only) -->
+<section style="margin-top:2rem">
+    <h3>Alerts Snapshot (read-only)</h3>
+
+    <div style="display:flex; gap:.5rem; align-items:center; margin-bottom:.5rem;">
+        <label>Symbol filter (prefix):</label>
+        <input id="cpFilter" type="text" placeholder="e.g. AUD" style="width:120px;" />
+        <label>Page size:</label>
+        <select id="cpPageSize">
+            <option>25</option>
+            <option selected>50</option>
+            <option>100</option>
+        </select>
+        <button id="cpRefresh">Refresh</button>
+        <label style="margin-left:.75rem;"><input id="cpAuto" type="checkbox" checked /> Auto-refresh (30s)</label>
+        <a id="cpOpenJson" href="#" target="_blank" style="margin-left:.75rem;">Open API JSON</a>
+        <span id="cpStatus" style="margin-left:auto; color:#888;">ready</span>
+    </div>
+
+    <div style="overflow:auto; border:1px solid #ddd; border-radius:6px;">
+        <table id="cpTable" style="width:100%; border-collapse:collapse; font-size:14px;">
+            <thead style="background:#f7f7f7;">
+                <tr>
+                    <th style="text-align:left; padding:.5rem; border-bottom:1px solid #ddd;">Symbol</th>
+                    <th style="text-align:left; padding:.5rem; border-bottom:1px solid #ddd;">Created (UTC)</th>
+                    <th style="text-align:left; padding:.5rem; border-bottom:1px solid #ddd;">Updated (UTC)</th>
+                    <th style="text-align:left; padding:.5rem; border-bottom:1px solid #ddd;">Side</th>
+                    <th style="text-align:left; padding:.5rem; border-bottom:1px solid #ddd;">State</th>
+                    <th style="text-align:right; padding:.5rem; border-bottom:1px solid #ddd;">Alert</th>
+                    <th style="text-align:right; padding:.5rem; border-bottom:1px solid #ddd;">Target</th>
+                    <th style="text-align:right; padding:.5rem; border-bottom:1px solid #ddd;">P-Stop</th>
+                </tr>
+            </thead>
+            <tbody id="cpBody">
+                <tr><td colspan="8" style="padding:.75rem; color:#888;">No data yet. Click Refresh.</td></tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@section Scripts {
+    <script>
+        (function(){
+          const $ = (id) => document.getElementById(id);
+          const body = $("cpBody");
+          const status = $("cpStatus");
+          const filter = $("cpFilter");
+          const pageSize = $("cpPageSize");
+          const refreshBtn = $("cpRefresh");
+          const auto = $("cpAuto");
+          const openJson = $("cpOpenJson");
+
+          let timer = null;
+
+          function fmtUtc(iso){
+            if (!iso) return "";
+            // Render as "YYYY-MM-DD HH:MM:SS Z"
+            try {
+              const d = new Date(iso);
+              const y = d.toISOString().slice(0,10);
+              const t = d.toISOString().slice(11,19);
+              return y + " " + t + " Z";
+            } catch { return iso; }
+          }
+
+          function ago(iso){
+          if (!iso) return "";
+          try {
+            const ms = Date.now() - new Date(iso).getTime();
+            if (ms < 0) return "";
+            const mins = Math.floor(ms / 60000);
+            if (mins < 1)  return " (edited <1m ago)";
+            if (mins === 1) return " (edited 1m ago)";
+            if (mins < 60) return ` (edited ${mins}m ago)`;
+            const hours = Math.floor(mins / 60);
+            if (hours === 1) return " (edited 1h ago)";
+            if (hours < 24)  return ` (edited ${hours}h ago)`;
+            const days = Math.floor(hours / 24);
+            return ` (edited ${days}d ago)`;
+          } catch { return ""; }
+        }
+
+                  function qstr(){
+            const sym = (filter.value || "").trim().toUpperCase();
+            const size = parseInt(pageSize.value || "50", 10);
+            const params = new URLSearchParams({
+              page: "1",
+              pageSize: String(size),
+              sortKey: "updatedAt",
+              sortDir: "desc"
+            });
+            if (sym) params.set("symbol", sym);
+            return "/api/alerts?" + params.toString();
+          }
+
+          async function load(){
+            const url = qstr();
+            openJson.href = url;
+            status.textContent = "loading…";
+            try {
+              const r = await fetch(url);
+              if (!r.ok) throw new Error("HTTP " + r.status);
+              const data = await r.json();
+              const items = data.items || [];
+              if (items.length === 0){
+                body.innerHTML = '<tr><td colspan="8" style="padding:.75rem; color:#888;">No alerts found.</td></tr>';
+              } else {
+                body.innerHTML = items.map(a => {
+                          const created = fmtUtc(a.createdAt);
+            const updated = fmtUtc(a.updatedAt) + ago(a.updatedAt);
+            const alert   = (a.alertPrice   ?? "").toString();
+            const target  = (a.targetPrice  ?? "").toString();
+            const phantom = (a.phantomStop  ?? "").toString();
+            const side    = a.direction || "";
+            const state   = a.state || "";
+            const symbol  = a.symbol || "";
+
+                  return `
+                    <tr>
+                      <td style="padding:.4rem .5rem;">${symbol}</td>
+                      <td style="padding:.4rem .5rem;">${created}</td>
+                      <td style="padding:.4rem .5rem;">${updated}</td>
+                      <td style="padding:.4rem .5rem;">${side}</td>
+                      <td style="padding:.4rem .5rem;">${state}</td>
+                      <td style="padding:.4rem .5rem; text-align:right;">${alert}</td>
+                      <td style="padding:.4rem .5rem; text-align:right;">${target}</td>
+                      <td style="padding:.4rem .5rem; text-align:right;">${phantom}</td>
+                    </tr>`;
+                }).join("");
+              }
+              status.textContent = `ok • total ${data.total ?? items.length}`;
+            } catch (e){
+              status.textContent = "error: " + (e.message || e);
+              body.innerHTML = '<tr><td colspan="8" style="padding:.75rem; color:#c00;">Failed to load. See console.</td></tr>';
+              console.error(e);
+            }
+          }
+
+          refreshBtn.addEventListener("click", load);
+          filter.addEventListener("keydown", (e)=>{ if (e.key === "Enter") load(); });
+          pageSize.addEventListener("change", load);
+
+          function arm(){
+            if (timer) clearInterval(timer);
+            if (auto.checked){
+              timer = setInterval(load, 30000);
+            }
+          }
+          auto.addEventListener("change", arm);
+
+          // initial
+          arm();
+          load();
+        })();
+    </script>
+}

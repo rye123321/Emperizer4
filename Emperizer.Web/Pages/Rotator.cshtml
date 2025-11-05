@@ -1,0 +1,329 @@
+﻿@page
+@model Emperizer.Web.Pages.RotatorModel
+@{
+    Layout = null; // dedicated page (no shared layout)
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Rotator</title>
+
+    <!-- NOTE: file name uses capital R -->
+    <link rel="stylesheet" href="~/css/Rotator.css" asp-append-version="true" />
+
+    <!-- Click overlay styles (preview line, price badge, bubble) -->
+    <link rel="stylesheet" href="~/css/click-ui.css" asp-append-version="true" />
+
+    <!-- Lightweight Charts (defer to avoid blocking) -->
+    <script defer src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+
+    <!-- FX2 page config (you can change autoRefreshTFs to include H1/H4/D1 if desired) -->
+    <script>
+                window.fx2Config = Object.assign(window.fx2Config || {}, {
+            autoRefreshTFs: ['M1','M5'], // add 'M15','H1','H4','D1' if you want them to poll too
+            minIntervalsMs: { M1:250, M5:500, M15:1000, H1:2000, H4:3000, D1:5000 },
+            alertsUrl: '/api/alerts/manual'
+            // ,newCandleBeep: false // <- uncomment to disable the beep globally
+        });
+    </script>
+</head>
+<body>
+    <div class="app">
+        <aside class="sidebar">
+            <div class="sidebar-header">Rotator</div>
+
+            <div class="toolbar">
+                <button id="btnPlay" class="btn" type="button">Play</button>
+                <button id="btnStop" class="btn btn-secondary" type="button">Stop</button>
+                <label class="lbl" for="interval">Interval(ms)</label>
+                <input id="interval" class="input" type="number" value="10000" min="250" step="250" />
+            </div>
+
+            <!-- Auto-Refresh (per TF) -->
+            <div class="auto-refresh-panel" id="autoRefreshPanel" aria-label="Auto refresh per timeframe">
+                <span class="panel-title">Auto-Refresh</span>
+
+                <!-- M1/M5 reflect "always allowed" by default via fx2Config, not clickable here -->
+                <label class="tf item" title="Allowed by default (from config)">
+                    <span class="dot-tf" id="dot-M1" aria-label="M1 status"></span>
+                    <span class="tf-name">M1</span>
+                    <input type="checkbox" checked disabled />
+                </label>
+                <label class="tf item" title="Allowed by default (from config)">
+                    <span class="dot-tf" id="dot-M5" aria-label="M5 status"></span>
+                    <span class="tf-name">M5</span>
+                    <input type="checkbox" checked disabled />
+                </label>
+
+                <!-- Toggles for higher TFs (stored in localStorage and merged into fx2Config at runtime) -->
+                <label class="tf item">
+                    <span class="dot-tf" id="dot-M15" aria-label="M15 status"></span>
+                    <span class="tf-name">M15</span>
+                    <input type="checkbox" id="chk-M15" data-tf="M15" />
+                </label>
+                <label class="tf item">
+                    <span class="dot-tf" id="dot-H1" aria-label="H1 status"></span>
+                    <span class="tf-name">H1</span>
+                    <input type="checkbox" id="chk-H1" data-tf="H1" />
+                </label>
+                <label class="tf item">
+                    <span class="dot-tf" id="dot-H4" aria-label="H4 status"></span>
+                    <span class="tf-name">H4</span>
+                    <input type="checkbox" id="chk-H4" data-tf="H4" />
+                </label>
+                <label class="tf item">
+                    <span class="dot-tf" id="dot-D1" aria-label="D1 status"></span>
+                    <span class="tf-name">D1</span>
+                    <input type="checkbox" id="chk-D1" data-tf="D1" />
+                </label>
+            </div>
+
+            <!-- Timeframe buttons -->
+            <div class="tf-group" role="group" aria-label="Timeframes">
+                <button class="tf-btn" data-tf="D1" type="button">D1</button>
+                <button class="tf-btn" data-tf="H4" type="button">H4</button>
+                <button class="tf-btn" data-tf="H1" type="button">H1</button>
+                <button class="tf-btn" data-tf="M15" type="button">M15</button>
+                <button class="tf-btn" data-tf="M5" type="button">M5</button>
+                <button class="tf-btn" data-tf="M1" type="button">M1</button>
+            </div>
+
+            <div class="search">
+                <input type="text" id="search" placeholder="Search pairs…" aria-label="Search symbols" />
+            </div>
+
+            <ul id="symbols" class="symbols"></ul>
+
+            <!-- Optional debug helpers -->
+            <div class="toolbar" style="border-top:1px solid #1f2937;">
+                <button id="btnDebugOverlay" class="btn" type="button">Debug Overlay</button>
+                <button id="btnFixSize" class="btn btn-secondary" type="button">Fix Size</button>
+            </div>
+        </aside>
+
+        <main class="stage">
+            <div class="statusbar" role="status" aria-live="polite">
+                <span id="statSymbol">Symbol: —</span>
+                <span id="statBars">Bars: —</span>
+                <span id="statLast">Last: —</span>
+            </div>
+
+            <div id="saveStamp" class="text-muted small" style="text-align:right;margin:4px 6px 0 0;">Saved at —</div>
+
+            <!-- Watermark sits inside #chart so it overlays the canvas -->
+            <div id="chart" class="chart" aria-label="Price chart">
+                <div id="wm" class="watermark">EMPERIZER</div>
+            </div>
+        </main>
+    </div>
+
+    <!-- App scripts -->
+    <script defer src="~/js/rotator.js" asp-append-version="true"></script>
+
+    <script defer src="~/js/rotator.capture.js" asp-append-version="true"></script>
+    <script defer src="~/js/rotator.overlays.js" asp-append-version="true"></script>
+
+    <script defer src="~/js/overlay-save-toggle.js" asp-append-version="true"></script>
+
+    <!-- Auto-refresh module (load BEFORE hotkeys which call it) -->
+    <script defer src="~/js/chart-refresh.js" asp-append-version="true"></script>
+
+    <!-- Hotkeys (space toggle, R refresh, ↑/↓ cycle TFs) -->
+    <script defer src="~/js/hotkeys.js" asp-append-version="true"></script>
+
+    <script defer src="~/js/watermark.js" asp-append-version="true"></script>
+
+    <!-- Manual-entry click engine (bubbles, 3-step flow) -->
+    <script defer src="~/js/click-manager.js" asp-append-version="true"></script>
+
+    <!-- Persistent lines + drag-to-adjust module -->
+    <script defer src="~/js/price-lines.js" asp-append-version="true"></script>
+
+    <!-- NEW: Router that scopes lines per symbol|tf (must load AFTER price-lines.js) -->
+    <script defer src="~/js/levels-router.js" asp-append-version="true"></script>
+
+    <!-- Initialize ChartRefresh and Click engine once DOM is ready -->
+    <script>
+        (function boot() {
+            function initChartRefresh() {
+                if (window.ChartRefresh && document.getElementById('chart')) {
+                    window.ChartRefresh.init({ symbol: 'AUD_CAD', tf: 'M1', precision: 5 });
+                    return true;
+                }
+                return false;
+            }
+            function initClickEngine() {
+                var chartEl = document.getElementById('chart');
+                if (window.fx2Click && chartEl) {
+                    window.fx2Click.attach({ chartRootId: 'chart', symbol: 'AUD_CAD', tf: 'M1', precision: 5 });
+                    return true;
+                }
+                return false;
+            }
+            function tryInit() {
+                var a = initChartRefresh();
+                var b = initClickEngine();
+                return a && b;
+            }
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', function () {
+                    if (!tryInit()) setTimeout(tryInit, 200);
+                });
+            } else {
+                if (!tryInit()) setTimeout(tryInit, 200);
+            }
+        })();
+    </script>
+
+    <!-- Bind the Auto-Refresh panel to ChartRefresh v1.4 (safe no-op on v1.3) -->
+    <script>
+        (function initAutoTFPanel(){
+            if (!window.ChartRefresh || !window.ChartRefresh.registerAutoRefreshControls) return;
+            window.ChartRefresh.registerAutoRefreshControls({
+                dots:   { M1:'dot-M1', M5:'dot-M5', M15:'dot-M15', H1:'dot-H1', H4:'dot-H4', D1:'dot-D1' },
+                checks: { M15:'chk-M15', H1:'chk-H1', H4:'chk-H4', D1:'chk-D1' }
+            });
+        })();
+    </script>
+
+    <!-- Tiny, local styles for the Auto-Refresh panel -->
+    <style>
+        .auto-refresh-panel {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            padding: 8px 10px;
+            border: 1px solid #1f2937;
+            border-radius: 10px;
+            margin: 8px 0 0;
+            background: #0f1b2a;
+        }
+
+            .auto-refresh-panel .panel-title {
+                font-weight: 600;
+                margin-right: 6px;
+                color: #d0d7de;
+            }
+
+            .auto-refresh-panel .tf.item {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                padding: 4px 6px;
+                border-radius: 8px;
+                background: #0b1623;
+                border: 1px solid #132030;
+            }
+
+            .auto-refresh-panel .tf-name {
+                min-width: 28px;
+                text-align: center;
+                font-weight: 500;
+                color: #d0d7de;
+            }
+
+            .auto-refresh-panel input[type="checkbox"] {
+                transform: scale(1.05);
+            }
+
+        .dot-tf {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+            background: #6b7280;
+        }
+
+        .dot-on {
+            background: #2d7ff9 !important;
+        }
+        /* active + allowed + playing */
+        .dot-allowed {
+            background: #9ab7ff !important;
+        }
+        /* allowed but not the active/playing TF */
+    </style>
+
+    <script>
+        // Intercept POSTs to /api/alerts/manual from both fetch() and XMLHttpRequest.
+        // When a response arrives, set "Saved at MM/DD/YYYY, HH:MM:SS (ET)" using server UTC fields.
+        (function hookManualSaveStamp(){
+          if (window.__fx2SaveHookInstalled) return;
+          window.__fx2SaveHookInstalled = true;
+
+          const stampEl = () => document.getElementById("saveStamp");
+          const fmtEt = new Intl.DateTimeFormat("en-US", {
+            timeZone: "America/New_York",
+            year: "numeric", month: "2-digit", day: "2-digit",
+            hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit"
+          });
+
+          function extractSavedUtc(obj){
+            // Prefer SavedAtUtc; else UpdatedAt; else CreatedAt (accepts Pascal/camel)
+            return obj?.SavedAtUtc || obj?.savedAtUtc || obj?.UpdatedAt || obj?.updatedAt || obj?.CreatedAt || obj?.createdAt || null;
+          }
+          function setStamp(isoUtc){
+            const el = stampEl();
+            if (!el || !isoUtc) return;
+            const t = new Date(isoUtc);
+            el.textContent = "Saved at " + fmtEt.format(t) + " (ET)";  // e.g., 10/25/2025, 10:03:45 (ET)
+          }
+
+          // ---- Hook fetch ----
+          const origFetch = window.fetch ? window.fetch.bind(window) : null;
+          if (origFetch){
+            window.fetch = async function(input, init){
+              const res = await origFetch(input, init);
+              try {
+                const url = (typeof input === "string") ? input : (input?.url || "");
+                if (url.includes("/api/alerts/manual") && res.ok){
+                  const clone = res.clone();
+                  clone.json().then(data => setStamp(extractSavedUtc(data))).catch(()=>{});
+                }
+              } catch { /* ignore */ }
+              return res;
+            };
+          }
+
+          // ---- Hook XMLHttpRequest ----
+          if (window.XMLHttpRequest){
+            const OrigXHR = window.XMLHttpRequest;
+            function WrappedXHR(){
+              const xhr = new OrigXHR();
+              let url = "";
+              const origOpen = xhr.open;
+              const origSend = xhr.send;
+
+              xhr.open = function(m,u,...rest){ url = u || ""; return origOpen.apply(xhr,[m,u,...rest]); };
+
+              xhr.send = function(body){
+                xhr.addEventListener("readystatechange", function(){
+                  if (xhr.readyState === 4 && xhr.status >= 200 && xhr.status < 300){
+                    if (url.includes("/api/alerts/manual")){
+                      try {
+                        const ct = xhr.getResponseHeader("Content-Type") || "";
+                        if (ct.includes("application/json")){
+                          const data = JSON.parse(xhr.responseText);
+                          setStamp(extractSavedUtc(data));
+                        }
+                      } catch { /* ignore */ }
+                    }
+                  }
+                });
+                return origSend.apply(xhr, [body]);
+              };
+              return xhr;
+            }
+            window.XMLHttpRequest = WrappedXHR;
+          }
+        })();
+    </script>
+
+
+
+</body>
+</html>
+

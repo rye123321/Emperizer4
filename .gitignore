@@ -1,0 +1,29 @@
+# Visual Studio / .NET
+.vs/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.log
+
+# NuGet artifacts (optional)
+*.nupkg
+packages/
+
+# Local databases (don’t commit your dev SQLite files)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Local-only settings (safe to ignore; keep normal appsettings.json tracked)
+appsettings.Development.json
+appsettings.Local.json
+
+# Editors (optional)
+.vscode/
+.idea/
+
+# OS cruft
+Thumbs.db
+.DS_Store
